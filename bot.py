@@ -1,30 +1,37 @@
-"""This file is responsible for handling the connection to Reddit and maintenance of the bot itself.  All comment bodies are piped to parser.py."""
+"""Process Reddit inbox items and write rotating application logs."""
 
 import logging
+import json
+from time import perf_counter
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
-from typing import Callable
 
 from errors import RangeInputError
 from parser import make_reply
-from poker import get_equity
 
 LOGGER = logging.getLogger(__name__)
 
-# Size-based log rotation
+# Size-based logging; the active file and backups remain beside bot.py.
 LOG_FILE_NAME = "bot.log"
 LOG_FILE_MAX_BYTES = 5 * 1024 * 1024  # 5 MiB per file
 LOG_FILE_BACKUP_COUNT = 5
+# Save the full original query as a one-line JSON string for bug reproduction.
+# NOTE: This can include personal information in Reddit messages. Disable if needed.
+LOG_REQUEST_BODIES = True
 
 
-# Handle an individual Reddit inbox item.
-def process_item(item, evaluator: Callable = get_equity) -> None:
+def process_item(item) -> None:
     item_id = getattr(item, "id", "unknown")
     stage = "generating reply"
+    started = perf_counter()
     try:
+        # One log entry per request allows a bug report to include the exact
+        # comment text, including original whitespace and brace mistakes.
+        if LOG_REQUEST_BODIES and "{" in item.body:
+            LOGGER.info("Request item %s body_json=%s", item_id, json.dumps(item.body, ensure_ascii=True))
         input_error = None
         try:
-            reply = make_reply(item.body, evaluator)
+            reply = make_reply(item.body)
         except RangeInputError as exc:
             reply = str(exc)
             input_error = exc.code.name
@@ -33,14 +40,14 @@ def process_item(item, evaluator: Callable = get_equity) -> None:
             stage = "posting reply"
             item.reply(reply)
             if input_error is None:
-                LOGGER.info("Replied to inbox item %s (equity result)", item_id)
+                LOGGER.info("Replied to inbox item %s (equity result; %.3fs)", item_id, perf_counter() - started)
             else:
-                LOGGER.info("Replied to inbox item %s (input error: %s)", item_id, input_error)
+                LOGGER.info("Replied to inbox item %s (input error: %s; %.3fs)", item_id, input_error, perf_counter() - started)
 
         stage = "marking item read"
         item.mark_read()
     except Exception:
-        LOGGER.exception("Failed to process inbox item %s during %s", item_id, stage)
+        LOGGER.exception("Failed to process inbox item %s during %s (%.3fs)", item_id, stage, perf_counter() - started)
         raise
 
 
@@ -63,7 +70,7 @@ def configure_logging() -> None:
     )
 
 
-# Connect to Reddit and process only new inbox items.  Does not process items from when the bot was offline.
+# New inbox items only; previously received messages are skipped at startup.
 def main() -> None:
     configure_logging()
     try:

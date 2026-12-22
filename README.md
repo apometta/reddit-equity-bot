@@ -1,83 +1,94 @@
 # Reddit Texas Hold'em Equity Bot
 
-A bot to run equity analysis for Texas Hold'em hand positions on Reddit, and reply to comments with the relevant results.
+A Reddit bot that compares the equity of two to six Texas Hold'em hand ranges. It replies with a Markdown table of estimated equities or a message describing invalid input.
 
-This bot examines Reddit comments for any username mention, comment reply, or direct message.  Should it see one conforming to a request for equity analysis, this bot will perform said equity analysis and reply with the results formatted in a table.  If the equity analysis has an error, either in the form of a misstated request or a logical impossibility, it reports said error in a reply instead.
+## Using the bot
 
-## Instructions for End Users (Reddit commenters)
-
-Invoke the bot in any post/comment with a username mention to u/equity_bot.  You can also reply to a comment from the bot, or direct message it.  In the post, make sure you have at least 2 and at most 6 poker ranges surrounded in {braces}.  You can also add board or dead cards manually by prefixing the range with `b:` for board cards or `d:` for dead cards.  Range strings are in Pokerstove format, meaning it supports plus (+) notation but **not** dash (-) notation.
-
-A lone percentage can also be input.  Range strings are approximate; they are taken from an example against two preflop opponents with deep stacks.  If you want different percentages or do not think the percentage aligns correctly with your scenario, input a manual range string instead.
-
-## Example requests
+Mention **u/equity_bot** in a Reddit comment, reply to the bot, or send it a message. Include two to six ranges in braces. Use PokerStove-style notation (`+` is supported; dash ranges are not).
 
 ```text
 {ATs+,KTs+,QJs,66+,AJo+,KQo,A5s} {AdJc}
 ```
 
 ```text
-Let's see the raw equity.  If {JJ+,AQs+} goes up against the range {66+,A9s+,KTs+,QJs,AQo+} and some bozo limps into the hand with {ATC}.  Then the board comes {b: Jd6h6c}, what's my equity?  Also a guy tabled {d: 9hTc} on accident before the action.
+If {JJ+,AQs+} faces {66+,A9s+,KTs+,QJs,AQo+} and {ATC},
+with {b: Jd6h6c} and exposed cards {d: 9hTc}, what's the equity?
 ```
 
-## Range syntax
+**Quick reference:** `{AhKh}` means two specific cards; `{AKs}` means suited AK; `{TT+}` means tens or better; `{random}` and `{ATC}` allow any two cards. Use `{b: ...}` for board cards and `{d: ...}` for dead cards. A standalone percentage such as `{20%}` uses a predefined preflop ranking based on two opponents; it is not a situation-specific optimal range.
 
-Ranges are done in Pokerstove format.  This means + notation is supported, but - notation from Equilabs is **not** supported.  This means you can input exact card combos or linear ranges of combos for offsuit, suited, and pair combinations.  Numbers except for 10 are input as their digit, ten is input as T, and face cards are input as their first letter.  For some examples:
+The bot does not calculate requests received while it is offline because the inbox stream skips existing items at startup.
 
-`text {A9s+,AJo+,KQo,88+,KTs+,QTs+,Js9s` - this will encompass a range of any suited ace with a 9 or above, any suited king with a ten or above, Any offsuit pairing of king and queen, any suited pairing with a queen and ten or above, any pocket pair of rank 8 or above, and the specific combination of Jack of spades and 9 of spades.  Note that `text s` can correspond to "suited" or "spades" depending on the context in the string.
+## Development
 
-`text {20%}` - this corresponds to a range string that is equivalent to `text {'55+,A4s+,K8s+,Q9s+,JTs,A8o+,KTo+,QTo+'}`.
+The application has three main modules: `bot.py` handles Reddit and rotating logs, `parser.py` interprets requests and formats replies, and `poker.py` calls the [OMPEval](https://github.com/zekyll/OMPEval) Python wrapper. `percentage_strings.py` contains the fixed percentage ranking, and `errors.py` contains user-facing errors.
 
-`text {random} {atc}` - both of these ranges correspond to 100%, or any two cards.
+### Local setup (Windows PowerShell)
 
-## Features
-
-- Compare 2–6 Texas Hold'em ranges, including exact hands and standard `+` notation.
-- Optional board (`b:`) and dead (`d:`) cards, including partial boards.
-- Reddit-friendly formatting for ease of results.
-- 5 second cap on equity calculations for speed
-
-## Running the bot
-
-Once the appropriate `praw.ini` has been configured (do **NOT** push or publicly post a `praw.ini` with private credentials) and the relevant libraries and utilities have been installed, simply run `python bot.py` to start the bot.  Make sure the virtual environment is set up to run Python 3.12.  The bot processes incoming inbox items, which include private messages, comment/post replies, and username mentions.  Cancel the process within the terminal to stop the program; the bot does not respond to comments given while the bot was offline.
-
-```bash
-./.venv/Scripts/activate
-py bot.py
-```
-
-If using windows, use `activate.ps1` instead of `activate`.
-
-## Project structure
+Use **64-bit Python 3.12** and a compatible C++ build environment for the OMPEval wrapper. Keep the wrapper's source directory next to this repository:
 
 ```text
 coding/
 ├── reddit-equity-bot/
-│   ├── .venv/
-│   ├── bot.py
-│   ├── poker.py
-│   ├── errors.py
-│   └── percentage_strings.py
 └── OMPEval_py_wrapper/
 ```
 
-- `bot.py` — handles inbox stream, unread item marking, and replying.
-- `parser.py` - parsing comment body, forming and formatting reply
-- `poker.py` — OMPEval calculation.
-- `errors.py` — error codes and user-facing messages.
-- `percentage_strings.py` — precomputed ranked range strings.
-- `test.py` - version for performing local testing (see **TESTING.md**)
-- `test_cases.py` - collection of test cases used in `test.py`
-- `OMPEVAL_py_wrapper/` - the OMPEval python wrapper used for poker equity analysis, and all its subcontents
+In `reddit-equity-bot/`:
 
-## Testing
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m pip install ..\OMPEval_py_wrapper
+```
 
-See **TESTING.md**.
+Build the native wrapper from a **64-bit developer command prompt** if your compiler defaults to 32-bit. Verify the import with:
+
+```powershell
+.\.venv\Scripts\python.exe -c "import ompeval; print('OMPEval available')"
+```
+
+`requirements.txt` lists the normal Python dependencies. OMPEval is installed separately from its source checkout; it is **not** `pyrust-poker`.
+
+### Local testing
+
+Install the test dependency:
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+```
+
+Run quick parsing, formatting, and bot-unit tests (no Reddit login or native equity calculation):
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest -q
+```
+
+Run real OMPEval integration tests using the same request cases:
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest -q -m equity
+```
+
+Use `-k "AA"` to select matching tests. All tests run locally without connecting to Reddit. Full equity tests can take several minutes depending on the requested ranges and the configured time limit. GitHub Actions runs the fast tests on pushes and pull requests; real OMPEval tests remain a separate local check.
+
+See [docs/TESTING.md](docs/TESTING.md) for adding cases and reproducing bugs.
+
+### Running the Reddit bot
+
+Copy `praw.ini.example` to `praw.ini` and configure the `[equity_bot]` account with your own credentials. Never commit `praw.ini` or publish those credentials.
+
+```powershell
+.\.venv\Scripts\python.exe bot.py
+```
+
+This command **does** connect to Reddit and process new inbox items. Stop it with Ctrl+C. The parser and test commands above do not start the bot.
+
+The bot writes rotating logs beside `bot.py`. Set `LOG_REQUEST_BODIES` in `bot.py` to capture the original text for reproducing reported bugs. **Request-body logging may record private messages and personal information**; treat these logs as sensitive and redact them before sharing. Log files and backups should be excluded from Git.
 
 ## Contributing
 
-See **CONTRIBUTING.md**.
+See [CONTRIBUTING.md](CONTRIBUTING.md). A minimal reproducible input and an accompanying test case are especially helpful for parser bugs.
 
 ## License
 
-The repository currently includes an [Apache License 2.0](LICENSE) file. The OMPEval project, its wrapper, and PRAW have their own licenses; review their terms and attribution requirements independently.
+The project is licensed under [Apache License 2.0](LICENSE). OMPEval, its wrapper, and PRAW have their own license terms.
